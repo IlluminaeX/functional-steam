@@ -3,6 +3,8 @@
 // and opens Steam's search. A "Search" hint with the button icon is added to the footer next to Select / Back.
 const BSB_Y_BUTTON = 4; // Steam's number for the 4th face button (Y / triangle): 1 = A, 2 = B, 3 = X, 4 = Y
 const BSB_HINT = "data-fs-search-hint";
+const BSB_R3_BUTTON = 16; // R3 / right-stick click: Steam's own Y action (Sort by, ...) is moved here while Y is Search
+const BSB_R3_GLYPH = "/steaminputglyphs/shared_r3.svg";
 
 // Icon of the Y / triangle button in the pad style the footer already uses. Taken from the footer's own A / B icon, so the
 // file name is always one Steam really has (with no controller Steam shows "shared_button_a.svg"; PlayStation has "ps_button_x" = cross, "ps_button_triangle").
@@ -28,6 +30,20 @@ function watchBpmSearchButton(doc) {
     return el && el.offsetWidth > 0 && el.offsetHeight > 0 ? el : null;
   };
 
+  let passY = false; // true while we hand Y to Steam ourselves (so our own handler lets it through)
+  const movedHints = new Map(); // Steam's own Y hint icons we re-labelled as R3: img -> [src, aria-label]
+  function restoreMoved() {
+    for (const [img, [src, label]] of movedHints) { if (!img.isConnected) continue; img.src = src; img.setAttribute("aria-label", label); }
+    movedHints.clear();
+  }
+  function sendY() {
+    passY = true;
+    try {
+      w.FocusNavController.DispatchVirtualGamepad("vgp_onbuttondown", { button: BSB_Y_BUTTON, source: 3, is_repeat: false });
+      w.FocusNavController.DispatchVirtualGamepad("vgp_onbuttonup", { button: BSB_Y_BUTTON, source: 3 });
+    } finally { passY = false; }
+  }
+
   function act() {
     const box = settingsBox();
     if (box) return box.dispatchEvent(new win.Event("bss-open"));
@@ -46,6 +62,14 @@ function watchBpmSearchButton(doc) {
       if (!isDown || isRepeat) return false;
       (w.__fsButtons ||= []).push(button); // last buttons seen: lets Y's number be checked on a real controller
       if (w.__fsButtons.length > 20) w.__fsButtons.shift();
+      if (passY) return false;
+      if (button === BSB_R3_BUTTON) { // R3 does what Y would have done in Steam (Sort by, ...), on pages where Y is Search
+        // only while the page really has a Y action (its footer hint is showing, relabelled R3 by syncHint); otherwise R3 stays Steam's own
+        const hasY = [...movedHints.keys()].some((img) => img.isConnected && img.offsetWidth > 0);
+        if (!hasY || !topSearch() || inst.VirtualKeyboardManager?.m_bIsInlineVirtualKeyboardOpen?.Value) return false;
+        sendY();
+        return true;
+      }
       if (button !== BSB_Y_BUTTON || doc !== inst.m_BrowserWindow?.document) return false;
       if (inst.VirtualKeyboardManager?.m_bIsInlineVirtualKeyboardOpen?.Value) return false;
       if (!settingsBox() && !topSearch()) return false;
@@ -61,7 +85,19 @@ function watchBpmSearchButton(doc) {
   function syncHint() {
     const wanted = !!(settingsBox() || topSearch());
     const have = doc.querySelector(`[${BSB_HINT}]`);
-    if (!wanted) return have?.remove();
+    if (!wanted) { restoreMoved(); return have?.remove(); }
+    if (topSearch()) { // Steam's own Y action (Sort by) now lives on R3: show that on its footer hint
+      for (const img of doc.querySelectorAll('img[src*="steaminputglyphs"]')) {
+        if (img.closest(`[${BSB_HINT}]`)) continue;
+        if (movedHints.has(img)) { if (img.getAttribute("src") !== BSB_R3_GLYPH) img.src = BSB_R3_GLYPH; continue; } // Steam re-rendered it
+        const label = img.getAttribute("aria-label") || "";
+        if (label === "Y Button" || /_button_(?:y|triangle)\.svg$/.test(img.getAttribute("src") || "")) {
+          movedHints.set(img, [img.getAttribute("src"), label]);
+          img.src = BSB_R3_GLYPH;
+          img.setAttribute("aria-label", "R3 Button");
+        }
+      }
+    } else restoreMoved();
     const imgs = [...doc.querySelectorAll('img[src*="steaminputglyphs"]')];
     // hints of the footer: [Menu] [spacer] [...hints]; the first hint after the Menu one is the left-most on the right
     const hints = imgs.map((i) => i.parentElement?.parentElement).filter((h) => h && h.parentElement && !h.hasAttribute(BSB_HINT));
@@ -104,6 +140,7 @@ function watchBpmSearchButton(doc) {
     clearInterval(timer);
     mo.disconnect();
     try { reg?.Unregister(); } catch (e) {}
+    restoreMoved();
     doc.querySelector(`[${BSB_HINT}]`)?.remove();
   };
 }
