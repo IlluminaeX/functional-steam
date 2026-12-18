@@ -15,10 +15,13 @@ function settingsWindows() {
   const popups = w.g_PopupManager?.m_mapPopups;
   const bpmDoc = w.SteamUIStore?.m_WindowStore?.GamepadUIMainWindowInstance?.m_BrowserWindow?.document;
   if (!popups) return out;
+  const settingsTitle = w.LocalizationManager?.m_mapTokens?.get?.("Settings_Title") || "Steam Settings";
   for (const [key, popup] of popups) {
     const doc = popup?.m_popup?.document;
     if (doc === bpmDoc) continue; // Big Picture has its own settings search (bpm-settings-search.js)
-    if (doc?.title === "Millennium") continue; // Millennium's own settings window has the same page list, but it is not Steam's Settings
+    // Only Steam's own Settings window (title "Steam Settings", localized). Other pop-outs (game Properties, plugin windows such as
+    // Millennium / SteamGridDB) have the same page list but must not get the search box.
+    if (doc?.title !== settingsTitle) continue;
     if (doc?.body && doc.querySelector(".PageListColumn")) out.push({ key, doc });
   }
   return out;
@@ -1564,14 +1567,17 @@ function watchBpmSettingsSearch(doc) {
 const BSB_Y_BUTTON = 4; // Steam's number for the 4th face button (Y / triangle): 1 = A, 2 = B, 3 = X, 4 = Y
 const BSB_HINT = "data-fs-search-hint";
 
-// Icon of the Y / triangle button in the pad style the footer already uses (PlayStation, Xbox, ...)
+// Icon of the Y / triangle button in the pad style the footer already uses. Taken from the footer's own A / B icon, so the
+// file name is always one Steam really has (with no controller Steam shows "shared_button_a.svg"; PlayStation has "ps_button_x" = cross, "ps_button_triangle").
 function bpmTriangleGlyph(doc) {
-  const src = doc?.querySelector('img[src*="_button_"]')?.getAttribute("src") || "";
-  const m = /steaminputglyphs\/([a-z0-9]+?)_(?:color_)?button_/.exec(src);
-  const pad = m ? m[1] : "ps";
-  if (/^ps/.test(pad)) return "/steaminputglyphs/ps_button_triangle.svg";
-  if (/^xbox/.test(pad)) return "/steaminputglyphs/xbox_button_y.svg";
-  return `/steaminputglyphs/${pad}_button_y.svg`;
+  // face-button icons Steam really uses: shared_button_a/b/x/y (no controller), ps_button_x (cross) / circle / square / triangle (PlayStation)
+  const re = /^(.*\/)([a-z0-9]+?)_((?:color_)?button_)(?:a|b|x|y|circle|square|triangle)\.svg$/;
+  for (const img of doc?.querySelectorAll('img[src*="steaminputglyphs"][src*="_button_"]') ?? []) {
+    if (img.closest(`[${BSB_HINT}]`)) continue; // not our own icon
+    const m = re.exec(img.getAttribute("src") || "");
+    if (m) return `${m[1]}${m[2]}_${m[3]}${/^ps/.test(m[2]) ? "triangle" : "y"}.svg`;
+  }
+  return "/steaminputglyphs/shared_button_y.svg";
 }
 
 function watchBpmSearchButton(doc) {
@@ -1631,7 +1637,12 @@ function watchBpmSearchButton(doc) {
     const rest = barHints.filter((h) => h.parentElement === bar && h !== bar.firstElementChild);
     const first = rest.length > 1 ? rest[rest.length - 2] : rest[0];
     if (!bar || !first) return have?.remove();
-    if (have && have.nextElementSibling === first) return;
+    if (have && have.nextElementSibling === first) {
+      // a different controller was connected: follow the icon style of the footer
+      const mine = have.querySelector("img"), glyph = bpmTriangleGlyph(doc);
+      if (mine && mine.getAttribute("src") !== glyph) mine.src = glyph;
+      return;
+    }
     have?.remove();
     const hint = first.cloneNode(true);
     hint.setAttribute(BSB_HINT, "1");

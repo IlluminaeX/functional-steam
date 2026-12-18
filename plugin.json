@@ -4,6 +4,6 @@
   "common_name": "Functional Steam",
   "description": "Small fixes for parts of Steam that don't work the way they should: collection names, store address bar, Settings search, Big Picture fixes and a named low-battery controller notification.",
   "author": "Dani",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "useBackend": false
 }

@@ -8,10 +8,13 @@ function settingsWindows() {
   const popups = w.g_PopupManager?.m_mapPopups;
   const bpmDoc = w.SteamUIStore?.m_WindowStore?.GamepadUIMainWindowInstance?.m_BrowserWindow?.document;
   if (!popups) return out;
+  const settingsTitle = w.LocalizationManager?.m_mapTokens?.get?.("Settings_Title") || "Steam Settings";
   for (const [key, popup] of popups) {
     const doc = popup?.m_popup?.document;
     if (doc === bpmDoc) continue; // Big Picture has its own settings search (bpm-settings-search.js)
-    if (doc?.title === "Millennium") continue; // Millennium's own settings window has the same page list, but it is not Steam's Settings
+    // Only Steam's own Settings window (title "Steam Settings", localized). Other pop-outs (game Properties, plugin windows such as
+    // Millennium / SteamGridDB) have the same page list but must not get the search box.
+    if (doc?.title !== settingsTitle) continue;
     if (doc?.body && doc.querySelector(".PageListColumn")) out.push({ key, doc });
   }
   return out;
